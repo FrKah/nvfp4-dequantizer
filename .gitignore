@@ -1,1 +1,4 @@
 .zig-cache/
+*.safetensors
+!tests/fixtures/*.safetensors
+zig-out/
