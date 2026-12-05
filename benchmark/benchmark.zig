@@ -4,8 +4,8 @@ const result_structs = @import("result_structs.zig");
 const RunMeasure = result_structs.RunMeasure;
 const BenchmarkResults = result_structs.BenchmarkResults;
 
-const warmup_number: usize = 5;
-const run_number: usize = 20;
+const warmup_count: usize = 5;
+const run_count: usize = 20;
 
 fn measure_run(
     io: std.Io,
@@ -28,8 +28,7 @@ fn measure_run(
     const init_time: u64 = @intCast(init_duration.toNanoseconds());
 
     const read_start_timestamp = std.Io.Timestamp.now(io, .awake);
-    const bytes_written = try reader.streamRemaining(discarding_writer_ptr);
-    _ = bytes_written;
+    const bytes_read = try reader.streamRemaining(discarding_writer_ptr);
     const read_duration = read_start_timestamp.untilNow(io, .awake);
     const read_time: u64 = @intCast(read_duration.toNanoseconds());
 
@@ -43,16 +42,18 @@ fn measure_run(
         .init_time = init_time,
         .read_time = read_time,
         .deinit_time = deinit_time,
+        .bytes_read = bytes_read,
     };
 }
 
-fn produceResultFromMeasures(run_info_list: std.ArrayList(RunMeasure)) BenchmarkResults {
+fn produceResultFromMeasures(benchmark_name: []u8, run_info_list: std.ArrayList(RunMeasure)) BenchmarkResults {
     var init_time_sum: u64 = 0;
     var read_time_sum: u64 = 0;
     var deinit_time_sum: u64 = 0;
     var longest_init_time: u64 = 0;
     var longest_read_time: u64 = 0;
     var longest_deinit_time: u64 = 0;
+    var bytes_read_sum: u64 = 0;
     for (run_info_list.items) |run_info| {
         init_time_sum += run_info.init_time;
         read_time_sum += run_info.read_time;
@@ -60,21 +61,30 @@ fn produceResultFromMeasures(run_info_list: std.ArrayList(RunMeasure)) Benchmark
         longest_init_time = @max(longest_init_time, run_info.init_time);
         longest_read_time = @max(longest_read_time, run_info.read_time);
         longest_deinit_time = @max(longest_deinit_time, run_info.deinit_time);
+        bytes_read_sum += run_info.bytes_read;
     }
-    const average_init_time = init_time_sum / run_number;
-    const average_read_time = read_time_sum / run_number;
-    const average_deinit_time = deinit_time_sum / run_number;
+    const average_init_time = init_time_sum / run_count;
+    const average_read_time = read_time_sum / run_count;
+    const average_deinit_time = deinit_time_sum / run_count;
+
+    const bytes_read_sum_f64: f64 = @floatFromInt(bytes_read_sum);
+    const read_time_sum_f64: f64 = @floatFromInt(read_time_sum);
+    // Throughput is in Gigabytes / seconds since measurements were in nanoseconds and bytes (both 10e-9)
+    const average_throughput: f64 = bytes_read_sum_f64 / read_time_sum_f64;
+
     return .{
-        .name = "DefaultName",
+        .name = benchmark_name,
         .average_init_time = average_init_time,
         .average_read_time = average_read_time,
         .average_deinit_time = average_deinit_time,
         .longest_init_time = longest_init_time,
         .longest_read_time = longest_read_time,
         .longest_deinit_time = longest_deinit_time,
+        .average_throughput = average_throughput,
     };
 }
 fn printBenchmarkResults(stdout_interface: *std.Io.Writer, benchmark_results: BenchmarkResults) !void {
+    try stdout_interface.print("{s}\n", .{benchmark_results.name});
     try stdout_interface.print("Averages :\n init_time :{d}\n read_time : {d}\n deinit_time : {d}\n", .{
         benchmark_results.average_init_time,
         benchmark_results.average_read_time,
@@ -84,6 +94,9 @@ fn printBenchmarkResults(stdout_interface: *std.Io.Writer, benchmark_results: Be
         benchmark_results.longest_init_time,
         benchmark_results.longest_read_time,
         benchmark_results.longest_deinit_time,
+    });
+    try stdout_interface.print("Throughput : {d:.2} GB/s\n", .{
+        benchmark_results.average_throughput,
     });
 }
 
@@ -101,12 +114,13 @@ pub fn main(init: std.process.Init) !void {
         return error.SafetensorsPathNotProvided;
     }
 
-    var worker_count: usize = 1;
+    var max_worker_count: usize = 1;
     if (args.len == 3) {
-        worker_count = try std.fmt.parseInt(usize, args[2], 10);
+        max_worker_count = try std.fmt.parseInt(usize, args[2], 10);
     }
 
     const safetensors_file = try std.Io.Dir.cwd().openFile(io, args[1], .{});
+    defer safetensors_file.close(io);
 
     const file_buffer = try allocator.alloc(u8, 2000);
 
@@ -114,30 +128,34 @@ pub fn main(init: std.process.Init) !void {
     var discarding = std.Io.Writer.Discarding.init(&discarding_buffer);
     const discarding_writer = &discarding.writer;
 
-    var run_times_list: std.ArrayList(RunMeasure) = .empty;
-
-    for (0..warmup_number) |_| {
+    for (0..warmup_count) |_| {
         _ = try measure_run(
             io,
             init.gpa,
             safetensors_file,
             file_buffer,
-            worker_count,
+            max_worker_count,
             discarding_writer,
         );
     }
-    for (0..run_number) |_| {
-        const current_run_measure = try measure_run(
-            io,
-            init.gpa,
-            safetensors_file,
-            file_buffer,
-            worker_count,
-            discarding_writer,
-        );
-        try run_times_list.append(allocator, current_run_measure);
+    for (1..max_worker_count + 1) |worker_count| {
+        var run_measure_list: std.ArrayList(RunMeasure) = .empty;
+        for (0..run_count) |_| {
+            const current_run_measure = try measure_run(
+                io,
+                init.gpa,
+                safetensors_file,
+                file_buffer,
+                worker_count,
+                discarding_writer,
+            );
+            try run_measure_list.append(allocator, current_run_measure);
+        }
+        var benchmark_name_buffer: [32]u8 = undefined;
+        const benchmark_name = try std.mem.print(&benchmark_name_buffer, "benchmark_worker_{d}", .{worker_count});
+        const benchmark_results = produceResultFromMeasures(benchmark_name, run_measure_list);
+
+        try printBenchmarkResults(stdout_interface_ptr, benchmark_results);
     }
-    const benchmark_results = produceResultFromMeasures(run_times_list);
-    try printBenchmarkResults(stdout_interface_ptr, benchmark_results);
     try stdout_writer.flush();
 }
