@@ -21,6 +21,8 @@ const ChunkBuffers = struct {
 const DecodeChunkError = Io.File.ReadPositionalError;
 const DecodeChunkFuture = Io.Future(DecodeChunkError!usize);
 
+const header_reading_buffer_size: usize = 1000;
+
 const value_count_per_block: usize = 16;
 const weights_byte_count_per_block: usize = value_count_per_block / 2;
 const scale_byte_count_per_block: usize = 1;
@@ -30,7 +32,7 @@ const weights_byte_count_per_chunk: usize = block_count_per_chunk * weights_byte
 const scales_byte_count_per_chunk: usize = block_count_per_chunk * scale_byte_count_per_block;
 const decoded_value_count_per_chunk: usize = block_count_per_chunk * value_count_per_block;
 
-const max_worker_count: usize = 64;
+pub const max_worker_count: usize = 64;
 
 arena_allocator: std.heap.ArenaAllocator,
 io: std.Io,
@@ -66,7 +68,7 @@ pub fn init(
 
     // Header parsing
     const arena = arena_allocator.allocator();
-    const file_reader_buffer_slice = try arena.alloc(u8, 1000);
+    const file_reader_buffer_slice = try arena.alloc(u8, header_reading_buffer_size);
     var file_reader: std.Io.File.Reader = file.reader(io, file_reader_buffer_slice);
     const file_reader_interface_ptr: *std.Io.Reader = &file_reader.interface;
     const header_content = try header_handling.readHeaderFromFile(arena, file_reader_interface_ptr);
@@ -78,7 +80,7 @@ pub fn init(
     // Fill the chunk list that will be used to distribute decoding work
     var chunk_list: std.ArrayList(Chunk) = .empty;
     for (tensors_infos, 0..) |tensor_info, i| {
-        const total_blocks = tensor_info.row_count * tensor_info.column_count / 16;
+        const total_blocks = tensor_info.row_count * tensor_info.column_count / value_count_per_block;
         var first: u64 = 0;
         while (first < total_blocks) : (first += block_count_per_chunk) {
             try chunk_list.append(arena, .{
@@ -154,14 +156,14 @@ fn decodeChunk(io: Io, file: Io.File, tensor_info: NVFP4TensorInfo, chunk: Chunk
     const tensor_scale_inverse = 1.0 / tensor_info.global_tensor_scale;
 
     for (0..chunk.block_count) |block_index| {
-        const weights_bytes = computed_chunk_weights_slice[block_index * weights_byte_count_per_block ..][0..8];
+        const weights_bytes = computed_chunk_weights_slice[block_index * weights_byte_count_per_block ..][0..weights_byte_count_per_block];
         const scale_bytes = computed_chunk_scales_slice[block_index];
         const decoded_block_scale = decoding.decodeBlockScale(scale_bytes);
         const scale_factor = tensor_scale_inverse * decoded_block_scale;
-        const scale_factor_vec: @Vector(16, f32) = @splat(scale_factor);
-        decoded_buffer[block_index * 16 ..][0..16].* = decoding.decodeWeightsBlock(weights_bytes) * scale_factor_vec;
+        const scale_factor_vec: @Vector(value_count_per_block, f32) = @splat(scale_factor);
+        decoded_buffer[block_index * value_count_per_block ..][0..value_count_per_block].* = decoding.decodeWeightsBlock(weights_bytes) * scale_factor_vec;
     }
-    return chunk.block_count * 16;
+    return chunk.block_count * value_count_per_block;
 }
 
 fn decodeNextBatch(self: *NVFP4Loader) !void {

@@ -1,6 +1,4 @@
-//! By convention, root.zig is the root source file when making a package.
 const std = @import("std");
-const Io = std.Io;
 
 pub const NVFP4Loader = @import("NVFP4Loader.zig");
 pub const NVFP4TensorInfo = @import("NVFP4TensorInfo.zig");

@@ -1,5 +1,5 @@
 const std = @import("std");
-const NVFP4Dequantizer = @import("NVFP4_dequantizer");
+const NVFP4_dequantizer = @import("NVFP4_dequantizer");
 const result_structs = @import("result_structs.zig");
 const RunMeasure = result_structs.RunMeasure;
 const BenchmarkResults = result_structs.BenchmarkResults;
@@ -7,7 +7,7 @@ const BenchmarkResults = result_structs.BenchmarkResults;
 const warmup_count: usize = 5;
 const run_count: usize = 20;
 
-fn measure_run(
+fn measureRun(
     io: std.Io,
     allocator: std.mem.Allocator,
     safetensors_file: std.Io.File,
@@ -16,7 +16,7 @@ fn measure_run(
     discarding_writer_ptr: *std.Io.Writer,
 ) !RunMeasure {
     const init_start_timestamp = std.Io.Timestamp.now(io, .awake);
-    var dequantizer = try NVFP4Dequantizer.NVFP4Loader.init(
+    var dequantizer = try NVFP4_dequantizer.NVFP4Loader.init(
         allocator,
         io,
         safetensors_file,
@@ -46,7 +46,7 @@ fn measure_run(
     };
 }
 
-fn produceResultFromMeasures(benchmark_name: []u8, run_info_list: std.ArrayList(RunMeasure)) BenchmarkResults {
+fn produceResultFromMeasures(benchmark_name: []const u8, run_info_list: std.ArrayList(RunMeasure)) BenchmarkResults {
     var init_time_sum: u64 = 0;
     var read_time_sum: u64 = 0;
     var deinit_time_sum: u64 = 0;
@@ -118,6 +118,9 @@ pub fn main(init: std.process.Init) !void {
     if (args.len == 3) {
         max_worker_count = try std.fmt.parseInt(usize, args[2], 10);
     }
+    if (max_worker_count == 0 or max_worker_count > NVFP4_dequantizer.NVFP4Loader.max_worker_count) {
+        return error.InvalidWorkerCount;
+    }
 
     const safetensors_file = try std.Io.Dir.cwd().openFile(io, args[1], .{});
     defer safetensors_file.close(io);
@@ -129,7 +132,7 @@ pub fn main(init: std.process.Init) !void {
     const discarding_writer = &discarding.writer;
 
     for (0..warmup_count) |_| {
-        _ = try measure_run(
+        _ = try measureRun(
             io,
             init.gpa,
             safetensors_file,
@@ -141,7 +144,7 @@ pub fn main(init: std.process.Init) !void {
     for (1..max_worker_count + 1) |worker_count| {
         var run_measure_list: std.ArrayList(RunMeasure) = .empty;
         for (0..run_count) |_| {
-            const current_run_measure = try measure_run(
+            const current_run_measure = try measureRun(
                 io,
                 init.gpa,
                 safetensors_file,

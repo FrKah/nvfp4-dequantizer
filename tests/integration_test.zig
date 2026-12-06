@@ -2,7 +2,6 @@ const std = @import("std");
 const reference = @import("reference.zig");
 const NVFP4_dequantizer = @import("NVFP4_dequantizer");
 const NVFP4Loader = NVFP4_dequantizer.NVFP4Loader;
-const NVFP4TensorInfo = NVFP4_dequantizer.NVFP4TensorInfo;
 
 const fixture_path: []const u8 = "tests/fixtures/tiny_nvfp4.safetensors";
 
@@ -13,21 +12,21 @@ fn computeExpectedValues(allocator: std.mem.Allocator, io: std.Io, file: std.Io.
     return reference.decodeAllTensorsReference(allocator, io, file, header_loader.tensors_infos);
 }
 
-test "decoderIntegrationTest" {
-    const alloc = std.testing.allocator;
-    const io = std.testing.io;
-    const file = try std.Io.Dir.cwd().openFile(io, fixture_path, .{});
+test "dequantizerAgainstReferenceTest" {
+    const alloc: std.mem.Allocator = std.testing.allocator;
+    const io: std.Io = std.testing.io;
+    const file: std.Io.File = try std.Io.Dir.cwd().openFile(io, fixture_path, .{});
     defer file.close(io);
     const file_buffer = try alloc.alloc(u8, 2048);
     defer alloc.free(file_buffer);
 
-    const expected_result = try computeExpectedValues(alloc, io, file);
+    const expected_result: []f32 = try computeExpectedValues(alloc, io, file);
     defer alloc.free(expected_result);
-    for ([_]usize{ 1, 2, 3 }) |worker_count| {
-        var NVFP4_Loader = try NVFP4Loader.init(alloc, io, file, file_buffer, worker_count);
-        defer NVFP4_Loader.deinit();
-        const interface = &NVFP4_Loader.interface;
-        const result_byte_slice = try interface.allocRemaining(
+    for ([_]usize{ 1, 2, 3, 8 }) |worker_count| {
+        var loader = try NVFP4Loader.init(alloc, io, file, file_buffer, worker_count);
+        defer loader.deinit();
+        const interface = &loader.interface;
+        const result_byte_slice: []u8 = try interface.allocRemaining(
             alloc,
             .unlimited,
         );
