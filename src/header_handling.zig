@@ -38,7 +38,8 @@ fn detectTensorFormat(allocator: std.mem.Allocator, json_hashmap: std.json.Objec
         if (!std.mem.endsWith(u8, key, format_keys.weights_suffix)) continue;
         const tensor_name: []const u8 = key[0 .. key.len - format_keys.weights_suffix.len];
         const tensor_scale_key: []u8 = try std.fmt.allocPrint(allocator, "{s}{s}", .{ tensor_name, format_keys.tensor_scale_suffix });
-        if (json_hashmap.contains(tensor_scale_key)) return format_keys;
+        const scales_key: []u8 = try std.fmt.allocPrint(allocator, "{s}{s}", .{ tensor_name, format_keys.scales_suffix });
+        if (json_hashmap.contains(tensor_scale_key) and json_hashmap.contains(scales_key)) return format_keys;
     }
     return null;
 }

@@ -16,7 +16,7 @@ Here is what using my library looks like:
 When looking into the NVFP4 format, I discovered that there were at least two conventions for the header JSON key names and tensor scales (not the block-level scales but the global scales).
 
 My current header parser supports both the compressed-tensors or ModelOpt formats because they seemed to be the most common (for example, most models I found on Hugging Face used compressed-tensors). The format is detected per tensor from the header keys, so the user doesn't need to specify it.
-Any other NVFP4 convention is not supported: its tensors don't match any entry of the supported_formats table in header_handling.zig, so they are skipped.
+Any other NVFP4 convention is not supported: its tensors don't match any entry of the supported_formats table in header_handling.zig, so they are skipped (for example, NVIDIA tensors whose block scales are stored compressed as nvfp4_csf).
 
 ### The provided .safetensors files are assumed to be valid
 I assumed it wasn't the role of my dequantizer to ensure the files are correctly formatted.
