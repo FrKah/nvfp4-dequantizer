@@ -12,10 +12,10 @@ Here is what using my library looks like:
 3. Finally, the user calls deinit, which frees everything in one call.
 
 ## Assumptions
-### This dequantizer assumes the compressed-tensors or modelopt format
+### This dequantizer assumes the compressed-tensors or ModelOpt format
 When looking into the NVFP4 format, I discovered that there were at least two conventions for the header JSON key names and tensor scales (not the block-level scales but the global scales).
 
-My current header parser supports both the compressed-tensors or ModelOpt formats because they seemed to be the most common (for example, most models I found on Hugging Face used compressed-tensors). The format is detected per tensor from the header keys, so the user doesn't need to specify it.
+My current header parser supports both the compressed-tensors and ModelOpt formats because they seemed to be the most common (for example, most models I found on Hugging Face used compressed-tensors). The format is detected per tensor from the header keys, so the user doesn't need to specify it.
 Any other NVFP4 convention is not supported: its tensors don't match any entry of the supported_formats table in header_handling.zig, so they are skipped (for example, NVIDIA tensors whose block scales are stored compressed as nvfp4_csf).
 
 ### The provided .safetensors files are assumed to be valid
@@ -37,10 +37,10 @@ This implementation uses multithreading very simply: there is no latency-hiding 
 The unit tests cover the decoding functions and header parsing:
 - For weights all possible values are tested with comparison against a lookup table (since E2M1 can represent only 16 different values).
 - For block scales all 256 possible values are tested with comparison against a reference implementation (arithmetic).
-- For header parsing, a small hand-written header checks that only NVFP4 tensors are kept and that offsets are converted to absolute file positions. 
+- For header parsing, two small hand-written header (one per format) check that only NVFP4 tensors are kept and that offsets are converted to absolute file positions. 
 
 The integration tests rely on the comparison with a reference implementation that uses arithmetic to decode block scales and a lookup table for weights. As this reference is written differently, it is unlikely to make the same mistakes as the SIMD bit manipulation.
-These tests use two fixture, one per format, containing 4 NVFP4 tensors, one of which spans two chunks, plus BF16 tensors that must be ignored.
+These tests use two fixtures, one per format, containing 4 NVFP4 tensors, one of which spans two chunks, plus BF16 tensors that must be ignored.
 
 ## Benchmark
 My machine specs:
@@ -72,7 +72,7 @@ Each measured metric is the average of 20 runs for a given number of workers wit
 - The P-cores only and E-cores only columns were measured by restricting the benchmark with `start /affinity`.
 
 ### Analysis
-Throughput levels off at about 4 workers, which matches the 4 physical P-cores of my CPU. Using one hyperthread per P-core gives the same throughput as using both (17.52 vs 17.36 GB/s with 4 workers), so the second hyperthread brings almost nothing to SIMD-heavy code. Up to 8 workers, the unrestricted run matches the P-cores only run, so Windows seems to keep the workers on the P-cores.
+Throughput levels off at about 4 workers, which matches the 4 physical P-cores of my CPU. Using one hyperthread per P-core gives the same throughput as using both, so the second hyperthread brings almost nothing to SIMD-heavy code. Up to 8 workers, the unrestricted run matches the P-cores only run, so Windows seems to keep the workers on the P-cores.
 
 Beyond 8 workers, the E-cores have to be used and throughput slowly decreases. A single E-core decodes about 2.8x slower than a P-core (3.46 vs 9.51 GB/s), and since each batch waits for its slowest chunk, the faster workers sit idle. Distributing chunks dynamically, so that a worker picks the next chunk as soon as it is free, should reduce this effect.
 
@@ -86,15 +86,13 @@ The following table contains the CPU time per function reported by VTune:
 
 | Function | CPU time |
 | --- | --- |
-| `NtWaitForAlertByThreadId` | 54.2 s |
 | `decodeWeightsBlock` | 10.8 s |
 | `NtReadFile` | 6.7 s |
 | `decodeChunk` | 5.6 s |
 | `decodeBlockScale` | 1.9 s |
 
-Even with 1 worker, the program uses 2 threads: the worker decodes the chunks while the main thread only waits for it, which is the `NtWaitForAlertByThreadId` time. Out of the 25 s the worker spends working, decoding the FP4 weights (`decodeWeightsBlock`) takes the most time, followed by reading the file (`NtReadFile`, which copies the data from the OS cache into the reading buffers). The time in `decodeChunk` itself is the loop that applies the scales and writes the decoded values, and decoding the block scales (`decodeBlockScale`) is small.
+Decoding the FP4 weights (`decodeWeightsBlock`) takes the most time, followed by reading the file (`NtReadFile`, which copies the data from the OS cache into the reading buffers). The time in `decodeChunk` itself is the loop that applies the scales and writes the decoded values, and decoding the block scales (`decodeBlockScale`) is small.
 
 Based on this, I would focus on three things:
 - Speeding up the weights decoding, since it takes the most time. For example, I could try a SIMD lookup table with byte shuffle instructions instead of the bit manipulation, since FP4 only has 16 possible values.
 - Making file reading cheaper, for example by memory mapping the file, so that the data is read directly from the OS cache instead of being copied first.
-- Making the main thread decode a chunk of each batch instead of only waiting, so that no thread sits idle.

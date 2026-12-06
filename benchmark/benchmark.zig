@@ -69,7 +69,7 @@ fn produceResultFromMeasures(benchmark_name: []const u8, run_info_list: std.Arra
 
     const bytes_read_sum_f64: f64 = @floatFromInt(bytes_read_sum);
     const read_time_sum_f64: f64 = @floatFromInt(read_time_sum);
-    // Throughput is in Gigabytes / seconds since measurements were in nanoseconds and bytes (both 10e-9)
+    // Throughput is in Gigabytes / seconds since measurements were in nanoseconds and bytes (both 1e-9)
     const average_throughput: f64 = bytes_read_sum_f64 / read_time_sum_f64;
 
     return .{
