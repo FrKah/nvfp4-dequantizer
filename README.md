@@ -47,23 +47,54 @@ My machine specs:
 - CPU: Intel Core i7-1260P (12 cores 16 threads, 4 P-cores with 2 threads each and 8 E-cores)
 - RAM: 16 GB LPDDR5
 
-I used a 2 GB file from Hugging Face.
+I used a 5 GB .safetensors file from Hugging Face.
+Nemotron-3.5-Embed-8B-NVFP4 : https://huggingface.co/nvidia/Nemotron-3.5-Embed-8B-NVFP4/tree/main
 
 Results:
 
-| Worker count | Throughput |
-| --- | --- |
-| 1 | 8.90 GB/s |
-| 2 | 13.77 GB/s |
-| 3 | 16.37 GB/s |
-| 4 | 18.44 GB/s |
-| 5 | 19.29 GB/s |
-| 6 | 18.21 GB/s |
-| 7 | 15.59 GB/s |
-| 8 | 16.04 GB/s |
+| Worker count | Unrestricted | P-cores only | E-cores only |
+| --- | --- | --- | --- |
+| 1 | 8.89 GB/s | 9.51 GB/s | 3.46 GB/s |
+| 2 | 13.72 GB/s | 13.41 GB/s | 4.86 GB/s |
+| 3 | 15.70 GB/s | 15.30 GB/s | 5.73 GB/s |
+| 4 | 16.99 GB/s | 17.36 GB/s | 6.12 GB/s |
+| 5 | 17.08 GB/s | 17.85 GB/s | 5.92 GB/s |
+| 6 | 17.40 GB/s | 19.08 GB/s | 5.91 GB/s |
+| 7 | 17.78 GB/s | 18.33 GB/s | 5.93 GB/s |
+| 8 | 17.80 GB/s | 18.51 GB/s | 5.75 GB/s |
+| 10 | 16.95 GB/s | | |
+| 12 | 16.52 GB/s | | |
+| 14 | 16.09 GB/s | | |
+| 16 | 15.72 GB/s | | |
 
-Each measured metric is the average of 20 runs for a given number of workers with 5 warmup runs before it (so the file is at least partly in the OS cache). 
+Each measured metric is the average of 20 runs for a given number of workers with 5 warmup runs before it, so the file is in the OS cache. My laptop was plugged in during all measurements. Between two identical runs, results varied by about 5%.
 - Throughput measures the decoded f32 output bytes per second.
+- The P-cores only and E-cores only columns were measured by restricting the benchmark with `start /affinity`.
 
-Throughput scales up to 5 workers before dropping. I think this may be due to my hybrid CPU: beyond about 4–5 workers, some chunks run on my slower E-cores, and since each batch waits for its slowest chunk, the P-cores sit idle. 
-Distributing chunks dynamically, so that a worker picks the next chunk as soon as it is free, should avoid this.
+### Analysis
+Throughput levels off at about 4 workers, which matches the 4 physical P-cores of my CPU. Using one hyperthread per P-core gives the same throughput as using both (17.52 vs 17.36 GB/s with 4 workers), so the second hyperthread brings almost nothing to SIMD-heavy code. Up to 8 workers, the unrestricted run matches the P-cores only run, so Windows seems to keep the workers on the P-cores.
+
+Beyond 8 workers, the E-cores have to be used and throughput slowly decreases. A single E-core decodes about 2.8x slower than a P-core (3.46 vs 9.51 GB/s), and since each batch waits for its slowest chunk, the faster workers sit idle. Distributing chunks dynamically, so that a worker picks the next chunk as soon as it is free, should reduce this effect.
+
+I ran `winsat mem` on my machine and it measured a memory bandwidth of 48.6 GB/s, so I don't think my decoder is limited by memory bandwidth.
+
+## Future work
+
+I profiled the benchmark with the Intel VTune hotspots analysis, using 1 worker on the file used for benchmarking. The profile covers the whole benchmark run. 
+
+The following table contains the CPU time per function reported by VTune:
+
+| Function | CPU time |
+| --- | --- |
+| `NtWaitForAlertByThreadId` | 54.2 s |
+| `decodeWeightsBlock` | 10.8 s |
+| `NtReadFile` | 6.7 s |
+| `decodeChunk` | 5.6 s |
+| `decodeBlockScale` | 1.9 s |
+
+Even with 1 worker, the program uses 2 threads: the worker decodes the chunks while the main thread only waits for it, which is the `NtWaitForAlertByThreadId` time. Out of the 25 s the worker spends working, decoding the FP4 weights (`decodeWeightsBlock`) takes the most time, followed by reading the file (`NtReadFile`, which copies the data from the OS cache into the reading buffers). The time in `decodeChunk` itself is the loop that applies the scales and writes the decoded values, and decoding the block scales (`decodeBlockScale`) is small.
+
+Based on this, I would focus on three things:
+- Speeding up the weights decoding, since it takes the most time. For example, I could try a SIMD lookup table with byte shuffle instructions instead of the bit manipulation, since FP4 only has 16 possible values.
+- Making file reading cheaper, for example by memory mapping the file, so that the data is read directly from the OS cache instead of being copied first.
+- Making the main thread decode a chunk of each batch instead of only waiting, so that no thread sits idle.
