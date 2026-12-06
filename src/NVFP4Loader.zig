@@ -153,13 +153,13 @@ fn decodeChunk(io: Io, file: Io.File, tensor_info: NVFP4TensorInfo, chunk: Chunk
     const scales_position = tensor_info.scales_start_position + chunk.first_block_position_in_tensor;
     _ = try file.readPositionalAll(io, computed_chunk_scales_slice, scales_position);
 
-    const tensor_scale_inverse = 1.0 / tensor_info.global_tensor_scale;
+    const tensor_scale_multiplier: f32 = tensor_info.tensor_scale_multiplier;
 
     for (0..chunk.block_count) |block_index| {
         const weights_bytes = computed_chunk_weights_slice[block_index * weights_byte_count_per_block ..][0..weights_byte_count_per_block];
         const scale_bytes = computed_chunk_scales_slice[block_index];
         const decoded_block_scale = decoding.decodeBlockScale(scale_bytes);
-        const scale_factor = tensor_scale_inverse * decoded_block_scale;
+        const scale_factor = tensor_scale_multiplier * decoded_block_scale;
         const scale_factor_vec: @Vector(value_count_per_block, f32) = @splat(scale_factor);
         decoded_buffer[block_index * value_count_per_block ..][0..value_count_per_block].* = decoding.decodeWeightsBlock(weights_bytes) * scale_factor_vec;
     }

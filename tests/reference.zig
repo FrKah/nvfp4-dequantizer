@@ -37,14 +37,18 @@ pub fn decodeAllTensorsReference(
         _ = try file.readPositionalAll(io, tensor_scales_bytes, tensor_info.scales_start_position);
 
         var global_tensor_scale_bytes: [4]u8 = undefined;
-        _ = try file.readPositionalAll(io, &global_tensor_scale_bytes, tensor_info.global_tensor_scale_start_position);
+        _ = try file.readPositionalAll(io, &global_tensor_scale_bytes, tensor_info.tensor_scale_start_position);
         const global_tensor_scale: f32 = @bitCast(std.mem.readInt(u32, &global_tensor_scale_bytes, .little));
+        const tensor_scale_multiplier: f32 = switch (tensor_info.format) {
+            .compressed_tensors => 1.0 / global_tensor_scale,
+            .modelopt => global_tensor_scale,
+        };
 
         for (0..tensor_value_count) |value_index| {
             const weights_byte: u8 = tensor_weights_bytes[value_index / 2];
             const fp4_code: u8 = if (value_index % 2 == 0) weights_byte & 0xF else weights_byte >> 4;
             const decoded_block_scale: f32 = decodeBlockScaleReference(tensor_scales_bytes[value_index / 16]);
-            const scale_factor: f32 = (1.0 / global_tensor_scale) * decoded_block_scale;
+            const scale_factor: f32 = tensor_scale_multiplier * decoded_block_scale;
             try decoded_values_list.append(allocator, fp4_decoding_lookup[fp4_code] * scale_factor);
         }
     }

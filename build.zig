@@ -54,7 +54,8 @@ pub fn build(b: *std.Build) void {
     });
     const run_integration_test = b.addRunArtifact(integration_test);
     run_integration_test.setCwd(b.path("."));
-    run_integration_test.addFileInput(b.path("tests/fixtures/tiny_nvfp4.safetensors"));
+    run_integration_test.addFileInput(b.path("tests/fixtures/tiny_nvfp4_compressed_tensors.safetensors"));
+    run_integration_test.addFileInput(b.path("tests/fixtures/tiny_nvfp4_modelopt.safetensors"));
     const test_step = b.step("test", "Run unit and integration tests");
     test_step.dependOn(&run_unit_tests.step);
     test_step.dependOn(&run_integration_test.step);

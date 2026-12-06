@@ -12,12 +12,11 @@ Here is what using my library looks like:
 3. Finally, the user calls deinit, which frees everything in one call.
 
 ## Assumptions
-### This dequantizer assumes the compressed-tensors format
-When looking into the NVFP4 format, I discovered that there were two conventions for the header JSON key names and tensor scales (not the block-level scales but the global scales).
+### This dequantizer assumes the compressed-tensors or modelopt format
+When looking into the NVFP4 format, I discovered that there were at least two conventions for the header JSON key names and tensor scales (not the block-level scales but the global scales).
 
-My current header parser assumes the compressed-tensors format because it seemed to be the most common (for example, the model I found on Hugging Face used it). This means:
-- it divides by the tensor scale to decode the weights.
-- it uses the ".weight_scale" and ".weight_global_scale" naming suffixes to find the relevant scales and tensor scale for each .weight_packed (one .weight_packed entry describing where to find the weights for one tensor).
+My current header parser supports both the compressed-tensors or ModelOpt formats because they seemed to be the most common (for example, most models I found on Hugging Face used compressed-tensors). The format is detected per tensor from the header keys, so the user doesn't need to specify it.
+Any other NVFP4 convention is not supported: its tensors don't match any entry of the supported_formats table in header_handling.zig, so they are skipped.
 
 ### The provided .safetensors files are assumed to be valid
 I assumed it wasn't the role of my dequantizer to ensure the files are correctly formatted.
@@ -41,7 +40,7 @@ The unit tests cover the decoding functions and header parsing:
 - For header parsing, a small hand-written header checks that only NVFP4 tensors are kept and that offsets are converted to absolute file positions. 
 
 The integration tests rely on the comparison with a reference implementation that uses arithmetic to decode block scales and a lookup table for weights. As this reference is written differently, it is unlikely to make the same mistakes as the SIMD bit manipulation.
-This test uses a fixture containing 4 NVFP4 tensors, one of which spans two chunks, plus BF16 tensors that must be ignored.
+These tests use two fixture, one per format, containing 4 NVFP4 tensors, one of which spans two chunks, plus BF16 tensors that must be ignored.
 
 ## Benchmark
 My machine specs:

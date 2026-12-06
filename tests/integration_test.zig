@@ -3,7 +3,8 @@ const reference = @import("reference.zig");
 const NVFP4_dequantizer = @import("NVFP4_dequantizer");
 const NVFP4Loader = NVFP4_dequantizer.NVFP4Loader;
 
-const fixture_path: []const u8 = "tests/fixtures/tiny_nvfp4.safetensors";
+const compressed_tensors_fixture_path: []const u8 = "tests/fixtures/tiny_nvfp4_compressed_tensors.safetensors";
+const modelopt_fixture_path: []const u8 = "tests/fixtures/tiny_nvfp4_modelopt.safetensors";
 
 fn computeExpectedValues(allocator: std.mem.Allocator, io: std.Io, file: std.Io.File) ![]f32 {
     var reader_buffer: [256]u8 = undefined;
@@ -12,7 +13,7 @@ fn computeExpectedValues(allocator: std.mem.Allocator, io: std.Io, file: std.Io.
     return reference.decodeAllTensorsReference(allocator, io, file, header_loader.tensors_infos);
 }
 
-test "dequantizerAgainstReferenceTest" {
+fn expectLoaderMatchesReference(fixture_path: []const u8) !void {
     const alloc: std.mem.Allocator = std.testing.allocator;
     const io: std.Io = std.testing.io;
     const file: std.Io.File = try std.Io.Dir.cwd().openFile(io, fixture_path, .{});
@@ -37,4 +38,12 @@ test "dequantizerAgainstReferenceTest" {
             try std.testing.expectEqual(expected_value, value);
         }
     }
+}
+
+test "compressed-tensors fixture matches the reference" {
+    try expectLoaderMatchesReference(compressed_tensors_fixture_path);
+}
+
+test "ModelOpt fixture matches the reference" {
+    try expectLoaderMatchesReference(modelopt_fixture_path);
 }
