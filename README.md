@@ -93,6 +93,6 @@ The following table contains the CPU time per function reported by VTune:
 
 Decoding the FP4 weights (`decodeWeightsBlock`) takes the most time, followed by reading the file (`NtReadFile`, which copies the data from the OS cache into the reading buffers). The time in `decodeChunk` itself is the loop that applies the scales and writes the decoded values, and decoding the block scales (`decodeBlockScale`) is small.
 
-Based on this, I would focus on three things:
+Based on this, I would focus on two things:
 - Speeding up the weights decoding, since it takes the most time. For example, I could try a SIMD lookup table with byte shuffle instructions instead of the bit manipulation, since FP4 only has 16 possible values.
 - Making file reading cheaper, for example by memory mapping the file, so that the data is read directly from the OS cache instead of being copied first.
