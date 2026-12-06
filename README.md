@@ -37,7 +37,7 @@ This implementation uses multithreading very simply: there is no latency-hiding 
 The unit tests cover the decoding functions and header parsing:
 - For weights all possible values are tested with comparison against a lookup table (since E2M1 can represent only 16 different values).
 - For block scales all 256 possible values are tested with comparison against a reference implementation (arithmetic).
-- For header parsing, two small hand-written header (one per format) check that only NVFP4 tensors are kept and that offsets are converted to absolute file positions. 
+- For header parsing, two small hand-written headers (one per format) check that only NVFP4 tensors are kept and that offsets are converted to absolute file positions. 
 
 The integration tests rely on the comparison with a reference implementation that uses arithmetic to decode block scales and a lookup table for weights. As this reference is written differently, it is unlikely to make the same mistakes as the SIMD bit manipulation.
 These tests use two fixtures, one per format, containing 4 NVFP4 tensors, one of which spans two chunks, plus BF16 tensors that must be ignored.
